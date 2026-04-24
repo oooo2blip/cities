@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🏙️ 城市规划师 - City Planner</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0d1117;
+            overflow: hidden;
+            font-family: 'Consolas', 'Courier New', monospace;
+        }
+        /* Phaser 画布 — 确保全屏且在最底层 */
+        #game-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+        }
+        canvas {
+            display: block !important;
+        }
+        /* UI 穿透层 */
+        .ui-layer {
+            position: fixed;
+            left: 0; right: 0;
+            pointer-events: none;  /* 关键穿透 */
+            z-index: 10;
+        }
+        .ui-layer * { pointer-events: auto; }
+
+        /* ====== 顶部资源栏 ====== */
+        .resource-bar {
+            top: 0;
+            height: 56px;
+            background: linear-gradient(180deg, rgba(13,17,23,0.97) 0%, rgba(13,17,23,0.92) 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 40px;
+            padding: 0 30px;
+            border-bottom: 1px solid rgba(88,166,135,0.35);
+        }
+        .res-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #c9d1d9;
+            font-size: 15px;
+            min-width: 130px;
+        }
+        .res-icon { font-size: 22px; width: 34px; text-align: center; }
+        .res-value {
+            font-weight: bold;
+            font-size: 17px;
+            color: #f0f6fc;
+            min-width: 80px;
+            text-align: left;
+        }
+        .res-label {
+            font-size: 10px;
+            color: #6e7681;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+        .happiness-bar-wrap {
+            flex: 1;
+            max-width: 240px;
+        }
+        .happiness-bar-bg {
+            height: 14px;
+            background: rgba(255,255,255,0.06);
+            border-radius: 7px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.08);
+        }
+        .happiness-bar-fill {
+            height: 100%;
+            border-radius: 6px;
+            transition: width 0.4s ease, background 0.4s ease;
+        }
+
+        /* ====== 底部建造栏 ====== */
+        .build-bar {
+            position: fixed;
+            bottom: 0; left: 0; right: 0;
+            height: 90px;
+            background: linear-gradient(0deg, rgba(13,17,23,0.98) 0%, rgba(13,17,23,0.94) 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 0 25px;
+            z-index: 10;
+            border-top: 1px solid rgba(88,166,135,0.25);
+        }
+        .build-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 70px;
+            height: 68px;
+            background: rgba(255,255,255,0.04);
+            border: 2px solid rgba(255,255,255,0.1);
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .build-btn:hover {
+            background: rgba(255,255,255,0.08);
+            border-color: rgba(255,255,255,0.25);
+            transform: translateY(-2px);
+        }
+        .build-btn.selected {
+            border-color: #58a687;
+            background: rgba(88,166,135,0.15);
+            box-shadow: 0 0 18px rgba(88,166,135,0.25);
+        }
+        .build-btn .btn-icon { font-size: 24px; line-height: 1; }
+        .build-btn .btn-name { font-size: 10px; color: #8b949e; margin-top: 4px; letter-spacing: 0.5px; }
+        .build-btn .btn-cost { font-size: 9px; color: #d29922; margin-top: 1px; }
+        .bar-divider { width: 1px; height: 48px; background: rgba(255,255,255,0.08); margin: 0 8px; }
+
+        /* ====== 悬浮信息窗 ====== */
+        .tooltip {
+            position: fixed;
+            display: none;
+            background: rgba(16,20,26,0.96);
+            border: 1px solid rgba(88,166,135,0.4);
+            border-radius: 8px;
+            padding: 10px 14px;
+            color: #c9d1d9;
+            font-size: 12px;
+            z-index: 50;
+            pointer-events: none;
+            box-shadow: 0 8px 28px rgba(0,0,0,0.5);
+            min-width: 170px;
+            line-height: 1.5;
+        }
+        .tooltip-title {
+            font-weight: bold;
+            font-size: 14px;
+            margin-bottom: 6px;
+            color: #f0f6fc;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            padding-bottom: 5px;
+        }
+        .tooltip-row { display: flex; justify-content: space-between; margin: 3px 0; }
+        .tooltip-label { color: #6e7681; }
+        .tp-pos { color: #8b949e; }
+        .tp-green { color: #58a687; }
+        .tp-red { color: #f85149; }
+
+        /* ====== 辅助 UI ====== */
+        .time-display {
+            position: fixed;
+            top: 64px;
+            right: 16px;
+            background: rgba(13,17,23,0.88);
+            border: 1px solid rgba(88,166,135,0.2);
+            border-radius: 6px;
+            padding: 5px 12px;
+            color: #6e7681;
+            font-size: 11px;
+            z-index: 10;
+            letter-spacing: 0.5px;
+        }
+        .help-hint {
+            position: fixed;
+            bottom: 102px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(139,148,158,0.3);
+            font-size: 11px;
+            z-index: 10;
+            letter-spacing: 1px;
+        }
+        .game-title {
+            position: fixed;
+            top: 14px;
+            left: 20px;
+            color: rgba(88,166,135,0.55);
+            font-size: 12px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            z-index: 10;
+        }
+
+        /* ====== 加载 & Toast ====== */
+        #loading-mask {
+            position: fixed;
+            inset: 0;
+            background: #0d1117;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            transition: opacity 0.5s;
+        }
+        #loading-mask.fade-out { opacity: 0; pointer-events: none; }
+        .loading-text { color: #58a687; font-size: 18px; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%,100%{opacity:.5} 50%{opacity:1} }
+
+        .msg-toast {
+            position: fixed;
+            top: 72px;
+            left: 50%;
+            transform: translateX(-50%) translateY(-10px);
+            background: rgba(248,81,73,0.92);
+            color: #fff;
+            padding: 8px 18px;
+            border-radius: 6px;
+            font-size: 13px;
+            z-index: 200;
+            opacity: 0;
+            transition: all 0.3s;
+            pointer-events: none;
+        }
+        .msg-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        .msg-toast.success { background: rgba(63,185,80,0.92); }
+    </style>
+</head>
+<body>
+
+<!-- Phaser 渲染到这个容器 -->
+<div id="game-container"></div>
+
+<!-- ====== UI 层（pointer-events:none 让点击穿透到 canvas）====== -->
+<div class="ui-layer">
+    <div class="game-title">🏙️ CITY PLANNER</div>
+    <div class="resource-bar">
+        <div class="res-item">
+            <span class="res-icon">👥</span>
+            <div><div class="res-value" id="pop-value">0</div><div class="res-label">人口</div></div>
+        </div>
+        <div class="res-item">
+            <span class="res-icon">💰</span>
+            <div><div class="res-value" id="gold-value">10000</div><div class="res-label">金币</div></div>
+        </div>
+        <div class="happiness-bar-wrap">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                <span>😊</span>
+                <span style="font-size:10px;color:#6e7681;letter-spacing:1px;">满意度</span>
+                <span id="happy-value" style="font-size:11px;color:#58a687;font-weight:bold;">100</span>
+            </div>
+            <div class="happiness-bar-bg">
+                <div class="happiness-bar-fill" id="happy-bar-fill"
+                     style="width:100%;background:linear-gradient(90deg,#f85149,#d29922,#58a687);"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="time-display" id="time-display">⏱ 第 1 天 | 收入 +0/s</div>
+    <div class="help-hint">左键放置 · 右键拆除 · 滚轮缩放 · 左键拖拽平移</div>
+
+    <div class="build-bar" id="build-bar">
+        <button class="build-btn selected" data-type="residential"><span class="btn-icon">🏠</span><span class="btn-name">住宅</span><span class="btn-cost">💰200</span></button>
+        <button class="build-btn" data-type="commercial"><span class="btn-icon">🏪</span><span class="btn-name">商业</span><span class="btn-cost">💰400</span></button>
+        <button class="build-btn" data-type="industrial"><span class="btn-icon">🏭</span><span class="btn-name">工业</span><span class="btn-cost">💰500</span></button>
+        <button class="build-btn" data-type="park"><span class="btn-icon">🌳</span><span class="btn-name">公园</span><span class="btn-cost">💰300</span></button>
+        <button class="build-btn" data-type="road"><span class="btn-icon">🛤️</span><span class="btn-name">道路</span><span class="btn-cost">💰50</span></button>
+        <div class="bar-divider"></div>
+        <button class="build-btn" id="btn-demolish"><span class="btn-icon">🔨</span><span class="btn-name">拆除</span><span class="btn-cost" style="color:#f85149;">右键/左键模式</span></button>
+    </div>
+
+    <div class="tooltip" id="tooltip"></div>
+</div>
+
+<div class="msg-toast" id="toast"></div>
+<div id="loading-mask"><div class="loading-text">正在加载城市...</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.70.0/dist/phaser.min.js"></script>
+
+<script>
+// ============================================================
+// 🎮 城市规划游戏 City Planner v2
+// ============================================================
+
+const CONFIG = {
+    GRID_SIZE: 20,
+    TILE_W: 64,
+    TILE_H: 32,
+    INITIAL_GOLD: 10000,
+    TICK_INTERVAL: 5000,
+    SAVE_KEY: 'city_planner_v2',
+};
+
+// ---- 建筑预设 ----
+const BUILDINGS = {
+    residential: { name:'住宅区', icon:'🏠', cost:200, pop:10, inc:0, hap:5,
+        c:0x4CAF50, dc:0x388E3C, rc:0x81C784 },
+    commercial: { name:'商业区', icon:'🏪', cost:400, pop:0, inc:50, hap:-2,
+        c:0xFF9800, dc:0xE65100, rc:0xFFB74D },
+    industrial: { name:'工业区', icon:'🏭', cost:500, pop:0, inc:80, hap:-8,
+        c:0x2196F3, dc:0x1565C0, rc:0x64B5F6 },
+    park:       { name:'公园',   icon:'🌳', cost:300, pop:0, inc:-10,hap:15,
+        c:0x2E7D32, dc:0x1B5E20, rc:0x66BB6A },
+    road:       { name:'道路',   icon:'🛤️', cost:50,  pop:0, inc:0,  hap:0,
+        c:0x757575, dc:0x555555, rc:0x999999 },
+};
+
+// ---- 城市状态 ----
+class CityStats {
+    constructor() { this.pop = 0; this.gold = CONFIG.INITIAL_GOLD; this.hap = 100; this.day = 1; this.inc = 0; }
+    recalc(buildings) {
+        let p=0,i=0,h=0;
+        for (const b of buildings) { const d=BUILDINGS[b.type]; p+=d.pop; i+=d.inc; h+=d.hap; }
+        this.pop = Math.max(0,p); this.inc = i;
+        if (this.hap < 30 && this.pop > 0) this.pop = Math.floor(this.pop * this.hap / 30);
+    }
+    tick() {
+        if (this.gold >= -this.inc * 5) this.gold += Math.floor(this.inc * CONFIG.TICK_INTERVAL/1000);
+        else this.hap -= 3;
+        const n = Object.keys(window.GS?.buildingMap||{}).length;
+        if (n>0) {
+            if (this.inc > 0) this.hap = Math.min(100, this.hap+0.5);
+            else if (this.inc < -20) this.hap = Math.max(0,this.hap-1);
+        }
+        this.day++; this.hap = Math.round(Phaser.Math.Clamp(this.hap,0,100));
+        window.GS?.updateUI(); window.GS?.save();
+    }
+}
+
+// ---- 建筑类 ----
+class Building {
+    constructor(t,gx,gy){ const d=BUILDINGS[t];
+        this.t=t; this.gx=gx; this.gy=gy;
+        this.n=d.name; this.i=d.icon;
+        this.c=d.c; this.dc=d.dc; this.rc=d.rc;
+        this.pop=d.pop; this.inc=d.inc; this.hap=d.hap;
+        this.gfx=null;
+    }
+    refund() { return Math.floor(BUILDINGS[this.t].cost*0.5); }
+}
+
+// ============================================================
+// 主场景
+// ============================================================
+class GameScene extends Phaser.Scene {
+    constructor(){ super('GS'); }
+
+    create(){
+        // 全局引用（供外部调用）
+        window.GS = this;
+
+        this.buildingMap={};   // "gx,gy" → Building
+        this.sel='residential';
+        this.demoMode=false;
+        this.hover=null;
+        this.stats=new CityStats();
+        this.dragging=false;
+        this.dragStart=null;
+        this.downPos=null;
+        this.hasDragged=false;
+        this.DRAG_TH=5;
+
+        const W=this.cameras.main.width, H=this.cameras.main.height;
+
+        // 背景矩形（深色）
+        this.add.rectangle(W/2,H/2,W*4,H*4,0x0d1117).setDepth(0);
+
+        // 网格图形层
+        this.gridGfx = this.add.graphics().setDepth(1);
+
+        // 高亮层
+        this.hlGfx = this.add.graphics().setDepth(5);
+        this.hlGfx.setVisible(false);
+
+        // 绘制可见网格
+        this.drawGrid();
+
+        // 相机定位到网格中心
+        this.centerCamera();
+
+        // 事件绑定
+        this.input.on('pointermove',p=>this.onMove(p));
+        this.input.on('pointerdown',p=>this.onDown(p));
+        this.input.on('pointerup',p=>this.onUp(p));
+        this.input.on('wheel',(_p,_g,_dx,dy,_dz)=>this.onZoom(dy));
+
+        // 加载存档
+        this.loadSave();
+
+        // 初始UI
+        this.updateUI();
+
+        // 定时器
+        this.time.addEvent({ delay:CONFIG.TICK_INTERVAL, loop:true, callback:()=>this.stats.tick() });
+        this.time.addEvent({ delay:10000, loop:true, callback:()=>this.save() });
+
+        // 移除加载遮罩
+        setTimeout(()=>{
+            const el=document.getElementById('loading-mask');
+            if(el){el.classList.add('fade-out');setTimeout(()=>el.remove(),600);}
+        },600);
+    }
+
+    update(){
+        if (this.dragging && this.hasDragged){
+            const p=this.input.activePointer;
+            this.cameras.main.scrollX -= p.x-this.dragStart.x;
+            this.cameras.main.scrollY -= p.y-this.dragStart.y;
+            this.dragStart.x=p.x; this.dragStart.y=p.y;
+        }
+        if (this.hover && !this.dragging){
+            this.drawHL(this.hover.gx,this.hover.gy);
+        }
+    }
+
+    // ==================== 相机 ====================
+
+    centerCamera() {
+        // 网格世界中心坐标
+        const centerPos = this.gridToScreen(CONFIG.GRID_SIZE/2, CONFIG.GRID_SIZE/2);
+        this.cameras.main.centerOn(centerPos.x, centerPos.y);
+    }
+
+    onZoom(dy) {
+        const f = dy>0 ? 0.92 : 1.08;
+        const z = Phaser.Math.Clamp(this.cameras.main.zoom*f, 0.3, 2.5);
+        this.cameras.main.setZoom(z);
+    }
+
+    // ==================== 坐标转换 ====================
+
+    gridToScreen(gx,gy) {
+        return {
+            x: (gx-gy)*CONFIG.TILE_W/2,
+            y: (gx+gy)*CONFIG.TILE_H/2
+        };
+    }
+
+    screenToGrid(sx,sy) {
+        return {
+            gx: Math.floor(sx/CONFIG.TILE_W + sy/CONFIG.TILE_H),
+            gy: Math.floor(sy/CONFIG.TILE_H - sx/CONFIG.TILE_W)
+        };
+    }
+
+    // ==================== 网格绘制 ====================
+
+    drawGrid() {
+        const g=this.gridGfx; g.clear();
+        for(let gx=0;gx<CONFIG.GRID_SIZE;gx++){
+            for(let gy=0;gy<CONFIG.GRID_SIZE;gy++){
+                const pos=this.gridToScreen(gx,gy);
+                // 棋盘格交替色 — 明显可辨
+                const isEven = (gx+gy)%2===0;
+                const baseCol = isEven ? 0x1c2430 : 0x161d27;
+                this.tile(g,pos.x,pos.y,baseCol, isEven?0x2a3a4a:0x202d3d, true);
+            }
+        }
+    }
+
+    tile(g,x,y,col,borderCol,stroke){
+        const hw=CONFIG.TILE_W/2, hh=CONFIG.TILE_H/2;
+        g.fillStyle(col,1);
+        g.beginPath(); g.moveTo(x,y-hh); g.lineTo(x+hw,y); g.lineTo(x,y+hh); g.lineTo(x-hw,y); g.closePath(); g.fillPath();
+        if(stroke){ g.lineStyle(1,borderCol,0.35); g.strokePath(); }
+    }
+
+    // ==================== 高亮绘制 ====================
+
+    drawHL(gx,gy){
+        const g=this.hlGfx; g.clear();
+        const pos=this.gridToScreen(gx,gy);
+        const key=`${gx},${gy}`;
+        const hasBld = !!this.buildingMap[key];
+        const col = this.demoMode
+            ? (hasBld ? 0xffaa00 : 0xf85149)
+            : (hasBld ? 0xf85149 : 0x58a687);
+        const hw=CONFIG.TILE_W/2, hh=CONFIG.TILE_H/2;
+
+        g.fillStyle(col,0.35);
+        g.beginPath(); g.moveTo(x=pos.x,y=pos.y-(hh+2)); g.lineTo(x+(hw+2),y); g.lineTo(x,y+(hh+2)); g.lineTo(x-(hw+2),y); g.closePath(); g.fillPath();
+        g.lineStyle(2,col,0.75); g.strokePath();
+        g.setVisible(true);
+    }
+
+    clearHL(){ this.hlGfx.clear(); this.hlGfx.setVisible(false); this.hover=null; hideTip(); }
+
+    // ==================== 建筑绘制 ====================
+
+    placeBld(b) {
+        const pos=this.gridToScreen(b.gx,b.gy);
+        const hw=CONFIG.TILE_W/2, hh=CONFIG.TILE_H/2;
+        const g=this.add.graphics().setDepth(10+b.gx+b.gy);
+
+        let H=20;
+        switch(b.t){
+            case'residential':H=28;break;case'commercial':H=38;break;
+            case'industrial':H=44;break;case'park':H=12;break;case'road':H=4;break;
+        }
+
+        if(b.t==='road'){
+            g.fillStyle(0x555555,0.95);
+            g.fillRect(pos.x-hw+4,pos.y-hh+4,hw*2-8,hh*2-8);
+            g.lineStyle(1,0xEEEE66,0.45);
+            g.lineBetween(pos.x-hw+8,pos.y,pos.x+hw-8,pos.y);
+        } else {
+            // 左侧面
+            g.fillStyle(b.dc,0.95);
+            g.beginPath(); g.moveTo(pos.x-hw,pos.y); g.lineTo(x=pos.x,y=pos.y+hh);
+            g.lineTo(x,y+H); g.lineTo(pos.x-hw,pos.y+H); g.closePath(); g.fillPath();
+            // 右侧面
+            g.fillStyle(b.c,0.88);
+            g.beginPath(); g.moveTo(pos.x+hw,pos.y); g.lineTo(pos.x,pos.y+hh);
+            g.lineTo(pos.x,pos.y+hh+H); g.lineTo(pos.x+hw,pos.y+H); g.closePath(); g.fillPath();
+            // 屋顶面
+            g.fillStyle(b.rc,1);
+            g.beginPath(); g.moveTo(pos.x,pos.y-hh); g.lineTo(pos.x+hw,pos.y);
+            g.lineTo(pos.x,pos.y+hh); g.lineTo(pos.x-hw,pos.y); g.closePath(); g.fillPath();
+            // 边框
+            g.lineStyle(1,0x000,0.25);
+            g.lineBetween(pos.x-hw,pos.y,pos.x,pos.y+hh);
+            g.lineBetween(pos.x,pos.y+hh,pos.x-hw,pos.y+H);
+            g.lineBetween(pos.x+hw,pos.y,pos.x,pos.y+hh);
+            g.lineBetween(pos.x,pos.y+hh,pos.x+hw,pos.y+H);
+            g.lineBetween(pos.x,pos.y-hh,pos.x-hw,pos.y);
+            g.lineBetween(pos.x,pos.y-hh,pos.x+hw,pos.y);
+
+            // === 建筑细节 ===
+            const px=pos.x, py=pos.y, bh=hh, blH=H;
+            if(b.t==='residential'){
+                g.fillStyle(0xFFEEAA,0.82); g.fillRect(px-10,py+10,5,5);
+                g.fillRect(px+5,py+8,5,5);
+                g.fillStyle(0x6D4C34,1); g.fillRect(px-3,py+bh+blH-10,6,10);
+                g.fillStyle(0x8D6E54,0.9); g.fillRect(px+8,py-bh-6,5,8);
+            }
+            if(b.t==='commercial'){
+                g.fillStyle(0x87CEEB,0.55); g.fillRect(px-14,py+6,10,14);
+                g.fillRect(px+4,py+4,10,16);
+                g.fillStyle(0xFFF,0.9); g.fillRect(px-8,py+bh+blH-5,16,4);
+            }
+            if(b.t==='industrial'){
+                g.fillStyle(0x444,1); g.fillRect(px+10,py-bh-14,6,16);
+                g.fillRect(px-12,py-bh-8,5,10);
+                g.fillStyle(0xFFCC00,0.65);
+                for(let i=0;i<3;i++) g.fillRect(px+4,py+12+i*8,10,2);
+            }
+            if(b.t==='park'){
+                g.fillStyle(0x228B22,1); g.fillCircle(px-12,py+2,8);
+                g.fillStyle(0x5D4037,1); g.fillRect(px-14,py+6,4,6);
+                g.fillStyle(0x32CD32,1); g.fillCircle(px+10,py,7);
+                g.fillStyle(0x5D4037,1); g.fillRect(px+8,py+4,4,6);
+                g.fillStyle(0xFF69B4,0.75); g.fillCircle(px-2,py+6,2);
+                g.fillCircle(px+4,py+8,2);
+            }
+        }
+        b.gfx=g;
+    }
+
+    // ==================== 交互事件 ====================
+
+    onMove(p){
+        if(this.dragging) return;
+
+        const wx=p.worldX, wy=p.worldY;
+        const {gx,gy}=this.screenToGrid(wx,wy);
+        if(gx<0||gx>=CONFIG.GRID_SIZE||gy<0||gy>=CONFIG.GRID_SIZE){ this.clearHL(); return; }
+
+        this.hover={gx,gy};
+        const key=`${gx}`,gyKey=`,${gy}`||`${gx},${gy}`;
+        const fullKey=gx+','+gy;
+        const existing=this.buildingMap[fullKey];
+
+        if(existing) showTip(p.x,p.y,existing);
+        else showTip(p.x,p.y,null,this.sel);
+    }
+
+    onDown(p){
+        this.downPos={x:p.x,y:p.y};
+        this.hasDragged=false;
+
+        if(p.rightButtonDown()){
+            this.doDemolish(p);
+            return;
+        }
+        if(p.leftButtonDown() || p.middleButtonDown()){
+            this.dragging=true;
+            this.dragStart={x:p.x,y:p.y};
+        }
+    }
+
+    onUp(p){
+        if(this.dragging && !this.hasDragged && this.downPos){
+            const dx=p.x-this.downPos.x, dy=p.y-this.downPos.y;
+            if(Math.sqrt(dx*dx+dy*dy)<this.DRAG_TH){
+                if(this.demoMode) this.doDemolish(p);
+                else this.doPlace(p);
+            }
+        }
+        this.dragging=false; this.hasDragged=false; this.downPos=null;
+        if(this.hover) this.drawHL(this.hover.gx,this.hover.gy);
+    }
+
+    // ==================== 放置与拆除 ====================
+
+    doPlace(p){
+        const wx=p.worldX, wy=p.worldY;
+        const {gx,gy}=this.screenToGrid(wx,wy);
+        if(gx<0||gx>=CONFIG.GRID_SIZE||gy<0||gy>=CONFIG.GRID_SIZE)return;
+
+        const key=gx+','+gy;
+        if(this.buildingMap[key]){ toast('该位置已有建筑！',false);return; }
+        const def=BUILDINGS[this.sel];
+        if(this.stats.gold<def.cost){ toast(`金币不足！需要 ${def.cost} 💰`,false);return; }
+
+        this.stats.gold-=def.cost;
+        const b=new Building(this.sel,gx,gy);
+        this.buildingMap[key]=b;
+        this.placeBld(b);
+        this.recalc();
+        this.updateUI();
+        toast(`建造了 ${def.name} ${def.i}`,true);
+        this.save();
+    }
+
+    doDemolish(p){
+        const wx=p.worldX, wy=p.worldY;
+        const {gx,gy}=this.screenToGrid(wx,wy);
+        if(gx<0||gx>=CONFIG.GRID_SIZE||gy<0||gy>=CONFIG.GRID_SIZE)return;
+
+        const key=gx+','+gy;
+        const b=this.buildingMap[key];
+        if(!b){ toast('此处没有建筑',false);return; }
+
+        const r=b.refund();
+        this.stats.gold+=r;
+        if(b.gfx) b.gfx.destroy();
+        delete this.buildingMap[key];
+        this.recalc();
+        this.updateUI();
+        toast(`拆除了 ${b.n}，返还 ${r}💰`,true);
+        this.save();
+    }
+
+    recalc(){
+        const blds=Object.values(this.buildingMap);
+        this.stats.recalc(blds);
+        let ht=50;
+        for(const b of blds) ht+=BUILDINGS[b.t].hap;
+        this.stats.hap = this.stats.hap*0.7 + Phaser.Math.Clamp(ht,0,100)*0.3;
+        this.stats.hap=Math.round(this.stats.hap);
+    }
+
+    // ==================== UI 更新 ====================
+
+    updateUI(){
+        document.getElementById('pop-value').textContent=this.stats.pop.toLocaleString();
+        document.getElementById('gold-value').textContent=this.stats.gold.toLocaleString();
+        document.getElementById('happy-value').textContent=this.stats.hap;
+        const bar=document.getElementById('happy-bar-fill');
+        bar.style.width=this.stats.hap+'%';
+
+        let c;
+        if(this.stats.hap>=70) c='linear-gradient(90deg,#58a687,#7ee8a7)';
+        else if(this.stats.hap>=40) c='linear-gradient(90deg,#d29922,#e3b442)';
+        else c='linear-gradient(90deg,#f85149,#ff7b72)';
+        bar.style.background=c;
+
+        const s=this.stats.inc>=0?`+${this.stats.inc}`:`${this.stats.inc}`;
+        document.getElementById('time-display').textContent=`⏱ 第${this.stats.day}天 | 收入 ${s}/周期`;
+    }
+
+    // ==================== 存档 ====================
+
+    save(){
+        try{
+            const d={v:2,t:Date.now(),s:{g:this.stats.gold,p:this.stats.pop,h:this.stats.hap,d:this.stats.day},b:[]};
+            for(const k in this.buildingMap){ const b=this.buildingMap[k]; d.b.push({t:b.t,x:b.gx,y:b.gy}); }
+            localStorage.setItem(CONFIG.SAVE_KEY,JSON.stringify(d));
+        }catch(e){}
+    }
+
+    loadSave(){
+        try{
+            const raw=localStorage.getItem(CONFIG.SAVE_KEY);
+            if(!raw)return;
+            const d=JSON.parse(raw);
+            if(d.s){ this.stats.gold=d.s.g??CONFIG.INITIAL_GOLD; this.stats.pop=d.s.p??0; this.stats.hap=d.h??100; this.stats.day=d.s.d??1; }
+            if(d.b&&Array.isArray(d.b)){
+                for(const e of d.b){
+                    if(e.x>=0&&e.x<CONFIG.GRID_SIZE&&e.y>=0&&e.y<CONFIG.GRID_SIZE){
+                        const k=e.x+','+e.y, b=new Building(e.t,e.x,e.y);
+                        this.buildingMap[k]=b; this.placeBld(b);
+                    }
+                }
+            }
+            this.recalc();
+            console.log(`✅ 已加载存档 | 建筑:${Object.keys(this.buildingMap).length} | 第${this.stats.day}天`);
+        }catch(e){}
+    }
+}
+
+
+// ============================================================
+// DOM 事件 & 工具函数
+// ============================================================
+
+function initBar(){
+    const btns=document.querySelectorAll('.build-btn[data-type]');
+    const demoBtn=document.getElementById('btn-demolish');
+    btns.forEach(btn=>{
+        btn.addEventListener('click',()=>{
+            window.GS&&(window.GS.demoMode=false);
+            demoBtn.classList.remove('selected');
+            btns.forEach(b=>b.classList.remove('selected'));
+            btn.classList.add('selected');
+            window.GS&&(window.GS.sel=btn.dataset.type);
+        });
+    });
+    demoBtn.addEventListener('click',()=>{
+        if(!window.GS)return;
+        window.GS.demoMode=!window.GS.demoMode;
+        demoBtn.classList.toggle('selected',window.GS.demoMode);
+        btns.forEach(b=>b.classList.remove('selected'));
+    });
+}
+
+// Tooltip
+const tipEl=document.getElementById('tooltip');
+function showTip(x,y,bld,preview){
+    if(!preview&&!bld){ hideTip(); return; }
+    let h='';
+    if(bld){
+        const d=BUILDINGS[bld.t];
+        h=`<div class="tooltip-title">${d.i} ${d.n}</div>
+         <div class="tooltip-row"><span class="tooltip-label">位置</span><span class="tp-pos">(${bld.gx},${bld.gy})</span></div>
+         <div class="tooltip-row"><span class="tooltip-label">人口</span><span class="${d.pop>0?'tp-green':'tp-pos'}">+${d.pop}</span></div>
+         <div class="tooltip-row"><span class="tooltip-label">收入</span><span class="${d.inc>=0?'tp-green':'tp-red'}">${d.inc>=0?'+':''}${d.inc}</span></div>
+         <div class="tooltip-row"><span class="tooltip-label">满意度</span><span class="${d.hap>=0?'tp-green':'tp-red'}">${d.hap>=0?'+':''}${d.hap}</span></div>
+         <div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(255,255,255,0.06);font-size:10px;color:#484f58;">右键拆除 · 返还 ${bld.refund()}💰</div>`;
+    }else if(preview&&BUILDINGS[preview]){
+        const d=BUILDINGS[preview];
+        h=`<div class="tooltip-title">${d.i} ${d.n}</div>
+         <div class="tooltip-row"><span class="tooltip-label">造价</span><span class="tp-pos">${d.cost}💰</span></div>
+         <div class="tooltip-row"><span class="tooltip-label">人口</span><span class="${d.pop>0?'tp-green':'tp-pos'}">+${d.pop}</span></div>
+         <div class="tooltip-row"><span class="tooltip-label">收入</span><span class="${d.inc>=0?'tp-green':'tp-red'}">${d.inc>=0?'+':''}${d.inc}</span></div>
+         <div class="tooltip-row"><span class="tooltip-label">满意度</span><span class="${d.hap>=0?'tp-green':'tp-red'}">${d.hap>=0?'+':''}${d.hap}</span></div>`;
+    }
+    tipEl.innerHTML=h; tipEl.style.display='block';
+    tipEl.style.left=Math.min(x+15,window.innerWidth-200)+'px';
+    tipEl.style.top=Math.min(y+15,window.innerHeight-180)+'px';
+}
+function hideTip(){ tipEl.style.display='none'; }
+
+// Toast
+let ttimer=null;
+function toast(m,ok){
+    const t=document.getElementById('toast');
+    t.textContent=m; t.className='msg-toast show'+(ok?' success':'');
+    if(ttimer)clearTimeout(ttimer);
+    ttimer=setTimeout(()=>t.classList.remove('show'),2200);
+}
+
+// 启动
+window.onload=()=>{
+    initBar();
+    new Phaser.Game({
+        type:Phaser.AUTO,parent:'game-container',
+        width:window.innerWidth,height:window.innerHeight,
+        backgroundColor:'#0d1117',
+        scene:[GameScene],
+        scale:{mode:Phaser.Scale.RESIZE,autoCenter:Phaser.Scale.CENTER_BOTH},
+        input:{activePointers:3}
+    });
+    window.addEventListener('resize',()=>{
+        // Phaser RESIZE 模式自动处理
+    });
+};
+</script>
+</body>
+</html>
