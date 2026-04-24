@@ -399,11 +399,21 @@ class GameScene extends Phaser.Scene {
     }
 
     update(){
-        if (this.dragging && this.hasDragged){
+        if (this.dragging){
             const p=this.input.activePointer;
-            this.cameras.main.scrollX -= p.x-this.dragStart.x;
-            this.cameras.main.scrollY -= p.y-this.dragStart.y;
-            this.dragStart.x=p.x; this.dragStart.y=p.y;
+            const dx=p.x-this.dragStart.x;
+            const dy=p.y-this.dragStart.y;
+
+            if(!this.hasDragged && Math.sqrt(dx*dx+dy*dy)>=this.DRAG_TH){
+                this.hasDragged=true;
+            }
+
+            if(this.hasDragged){
+                this.cameras.main.scrollX -= dx;
+                this.cameras.main.scrollY -= dy;
+                this.dragStart.x=p.x;
+                this.dragStart.y=p.y;
+            }
         }
         if (this.hover && !this.dragging){
             this.drawHL(this.hover.gx,this.hover.gy);
@@ -563,9 +573,8 @@ class GameScene extends Phaser.Scene {
         if(gx<0||gx>=CONFIG.GRID_SIZE||gy<0||gy>=CONFIG.GRID_SIZE){ this.clearHL(); return; }
 
         this.hover={gx,gy};
-        const key=`${gx}`,gyKey=`,${gy}`||`${gx},${gy}`;
-        const fullKey=gx+','+gy;
-        const existing=this.buildingMap[fullKey];
+        const key=gx+','+gy;
+        const existing=this.buildingMap[key];
 
         if(existing) showTip(p.x,p.y,existing);
         else showTip(p.x,p.y,null,this.sel);
@@ -615,7 +624,7 @@ class GameScene extends Phaser.Scene {
         this.placeBld(b);
         this.recalc();
         this.updateUI();
-        toast(`建造了 ${def.name} ${def.i}`,true);
+        toast(`建造了 ${def.name} ${def.icon}`,true);
         this.save();
     }
 
@@ -681,9 +690,18 @@ class GameScene extends Phaser.Scene {
             const raw=localStorage.getItem(CONFIG.SAVE_KEY);
             if(!raw)return;
             const d=JSON.parse(raw);
-            if(d.s){ this.stats.gold=d.s.g??CONFIG.INITIAL_GOLD; this.stats.pop=d.s.p??0; this.stats.hap=d.h??100; this.stats.day=d.s.d??1; }
+            if(d.v!==2){
+                console.log('⚠️ 存档版本不兼容，已清除旧存档');
+                localStorage.removeItem(CONFIG.SAVE_KEY);
+                return;
+            }
+            if(d.s){ this.stats.gold=d.s.g??CONFIG.INITIAL_GOLD; this.stats.pop=d.s.p??0; this.stats.hap=d.s.h??100; this.stats.day=d.s.d??1; }
             if(d.b&&Array.isArray(d.b)){
                 for(const e of d.b){
+                    if(!BUILDINGS[e.t]){
+                        console.log(`⚠️ 跳过未知建筑类型: ${e.t}`);
+                        continue;
+                    }
                     if(e.x>=0&&e.x<CONFIG.GRID_SIZE&&e.y>=0&&e.y<CONFIG.GRID_SIZE){
                         const k=e.x+','+e.y, b=new Building(e.t,e.x,e.y);
                         this.buildingMap[k]=b; this.placeBld(b);
@@ -692,7 +710,10 @@ class GameScene extends Phaser.Scene {
             }
             this.recalc();
             console.log(`✅ 已加载存档 | 建筑:${Object.keys(this.buildingMap).length} | 第${this.stats.day}天`);
-        }catch(e){}
+        }catch(e){
+            console.log('⚠️ 加载存档失败，已清除:', e);
+            localStorage.removeItem(CONFIG.SAVE_KEY);
+        }
     }
 }
 
@@ -728,7 +749,8 @@ function showTip(x,y,bld,preview){
     let h='';
     if(bld){
         const d=BUILDINGS[bld.t];
-        h=`<div class="tooltip-title">${d.i} ${d.n}</div>
+        if(!d){ hideTip(); return; }
+        h=`<div class="tooltip-title">${d.icon} ${d.name}</div>
          <div class="tooltip-row"><span class="tooltip-label">位置</span><span class="tp-pos">(${bld.gx},${bld.gy})</span></div>
          <div class="tooltip-row"><span class="tooltip-label">人口</span><span class="${d.pop>0?'tp-green':'tp-pos'}">+${d.pop}</span></div>
          <div class="tooltip-row"><span class="tooltip-label">收入</span><span class="${d.inc>=0?'tp-green':'tp-red'}">${d.inc>=0?'+':''}${d.inc}</span></div>
@@ -736,12 +758,13 @@ function showTip(x,y,bld,preview){
          <div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(255,255,255,0.06);font-size:10px;color:#484f58;">右键拆除 · 返还 ${bld.refund()}💰</div>`;
     }else if(preview&&BUILDINGS[preview]){
         const d=BUILDINGS[preview];
-        h=`<div class="tooltip-title">${d.i} ${d.n}</div>
+        h=`<div class="tooltip-title">${d.icon} ${d.name}</div>
          <div class="tooltip-row"><span class="tooltip-label">造价</span><span class="tp-pos">${d.cost}💰</span></div>
          <div class="tooltip-row"><span class="tooltip-label">人口</span><span class="${d.pop>0?'tp-green':'tp-pos'}">+${d.pop}</span></div>
          <div class="tooltip-row"><span class="tooltip-label">收入</span><span class="${d.inc>=0?'tp-green':'tp-red'}">${d.inc>=0?'+':''}${d.inc}</span></div>
          <div class="tooltip-row"><span class="tooltip-label">满意度</span><span class="${d.hap>=0?'tp-green':'tp-red'}">${d.hap>=0?'+':''}${d.hap}</span></div>`;
     }
+    if(!h){ hideTip(); return; }
     tipEl.innerHTML=h; tipEl.style.display='block';
     tipEl.style.left=Math.min(x+15,window.innerWidth-200)+'px';
     tipEl.style.top=Math.min(y+15,window.innerHeight-180)+'px';
