@@ -485,7 +485,7 @@ class GameScene extends Phaser.Scene {
         const hw=CONFIG.TILE_W/2, hh=CONFIG.TILE_H/2;
 
         g.fillStyle(col,0.35);
-        g.beginPath(); g.moveTo(x=pos.x,y=pos.y-(hh+2)); g.lineTo(x+(hw+2),y); g.lineTo(x,y+(hh+2)); g.lineTo(x-(hw+2),y); g.closePath(); g.fillPath();
+        g.beginPath(); g.moveTo(pos.x,pos.y-(hh+2)); g.lineTo(pos.x+(hw+2),pos.y); g.lineTo(pos.x,pos.y+(hh+2)); g.lineTo(pos.x-(hw+2),pos.y); g.closePath(); g.fillPath();
         g.lineStyle(2,col,0.75); g.strokePath();
         g.setVisible(true);
     }
@@ -513,8 +513,8 @@ class GameScene extends Phaser.Scene {
         } else {
             // 左侧面
             g.fillStyle(b.dc,0.95);
-            g.beginPath(); g.moveTo(pos.x-hw,pos.y); g.lineTo(x=pos.x,y=pos.y+hh);
-            g.lineTo(x,y+H); g.lineTo(pos.x-hw,pos.y+H); g.closePath(); g.fillPath();
+            g.beginPath(); g.moveTo(pos.x-hw,pos.y); g.lineTo(pos.x,pos.y+hh);
+            g.lineTo(pos.x,pos.y+hh+H); g.lineTo(pos.x-hw,pos.y+H); g.closePath(); g.fillPath();
             // 右侧面
             g.fillStyle(b.c,0.88);
             g.beginPath(); g.moveTo(pos.x+hw,pos.y); g.lineTo(pos.x,pos.y+hh);
